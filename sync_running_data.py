@@ -1,0 +1,187 @@
+import os
+import csv
+import json
+import requests
+from datetime import datetime, timedelta, timezone
+
+ATHLETE_ID = os.environ["INTERVALS_ATHLETE_ID"]
+API_KEY = os.environ["INTERVALS_API_KEY"]
+AUTH = ("API_KEY", API_KEY)
+BASE_URL = f"https://intervals.icu/api/v1/athlete/{ATHLETE_ID}"
+
+HISTORY_CSV = "strava_history_full.csv"
+LAST_30_JSON = "last_30_days_details.json"
+
+CSV_FIELDS = [
+    "id",
+    "start_date_local",
+    "name",
+    "type",
+    "source",
+    "distance_m",
+    "moving_time_s",
+    "elapsed_time_s",
+    "total_elevation_gain_m",
+    "total_elevation_loss_m",
+    "vam",
+    "average_speed_mps",
+    "max_speed_mps",
+    "gap",
+    "average_heartrate",
+    "max_heartrate",
+    "average_cadence",
+    "icu_training_load",
+    "icu_intensity",
+    "icu_ctl",
+    "icu_atl",
+    "icu_tsb",
+    "calories",
+    "device_name",
+    "polyline"
+]
+
+
+def fetch_activities(oldest_str: str, newest_str: str) -> list[dict]:
+    resp = requests.get(
+        f"{BASE_URL}/activities",
+        auth=AUTH,
+        params={"oldest": oldest_str, "newest": newest_str},
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def normalize_row(act: dict) -> dict:
+    ctl = act.get("icu_ctl")
+    atl = act.get("icu_atl")
+    tsb = act.get("icu_tsb")
+    if tsb is None and ctl is not None and atl is not None:
+        try:
+            tsb = round(float(ctl) - float(atl), 2)
+        except (ValueError, TypeError):
+            tsb = None
+
+    return {
+        "id": str(act.get("id", "")),
+        "start_date_local": act.get("start_date_local", ""),
+        "name": act.get("name", ""),
+        "type": act.get("type", ""),
+        "source": act.get("source", ""),
+        "distance_m": act.get("distance", ""),
+        "moving_time_s": act.get("moving_time", ""),
+        "elapsed_time_s": act.get("elapsed_time", ""),
+        "total_elevation_gain_m": act.get("total_elevation_gain", ""),
+        "total_elevation_loss_m": act.get("total_elevation_loss", ""),
+        "vam": act.get("vam", ""),
+        "average_speed_mps": act.get("average_speed", ""),
+        "max_speed_mps": act.get("max_speed", ""),
+        "gap": act.get("gap", ""),
+        "average_heartrate": act.get("average_heartrate", ""),
+        "max_heartrate": act.get("max_heartrate", ""),
+        "average_cadence": act.get("average_cadence", ""),
+        "icu_training_load": act.get("icu_training_load", ""),
+        "icu_intensity": act.get("icu_intensity", ""),
+        "icu_ctl": ctl if ctl is not None else "",
+        "icu_atl": atl if atl is not None else "",
+        "icu_tsb": tsb if tsb is not None else "",
+        "calories": act.get("calories", ""),
+        "device_name": act.get("device_name", ""),
+        "polyline": act.get("polyline", ""),
+    }
+
+
+def load_existing_history(filepath: str) -> dict[str, dict]:
+    records = {}
+    if not os.path.exists(filepath):
+        return records
+    with open(filepath, "r", newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            act_id = str(row.get("id", "")).strip()
+            if act_id:
+                records[act_id] = {field: row.get(field, "") for field in CSV_FIELDS}
+    return records
+
+
+def save_history(filepath: str, records_by_id: dict[str, dict]) -> None:
+    sorted_rows = sorted(
+        records_by_id.values(),
+        key=lambda r: r.get("start_date_local", "")
+    )
+    with open(filepath, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        writer.writeheader()
+        writer.writerows(sorted_rows)
+
+
+def build_last_30_days_details(recent_activities: list[dict]) -> list[dict]:
+    details = []
+    for act in recent_activities:
+        act_id = act.get("id")
+        if not act_id:
+            continue
+        detail_resp = requests.get(f"{BASE_URL}/activities/{act_id}", auth=AUTH, timeout=60)
+        if detail_resp.status_code == 200:
+            d = detail_resp.json()
+            details.append({
+                "id": d.get("id"),
+                "start_date_local": d.get("start_date_local"),
+                "name": d.get("name"),
+                "type": d.get("type"),
+                "source": d.get("source"),
+                "distance_m": d.get("distance"),
+                "moving_time_s": d.get("moving_time"),
+                "elapsed_time_s": d.get("elapsed_time"),
+                "total_elevation_gain_m": d.get("total_elevation_gain"),
+                "total_elevation_loss_m": d.get("total_elevation_loss"),
+                "vam": d.get("vam"),
+                "average_speed_mps": d.get("average_speed"),
+                "gap": d.get("gap"),
+                "average_heartrate": d.get("average_heartrate"),
+                "max_heartrate": d.get("max_heartrate"),
+                "average_cadence": d.get("average_cadence"),
+                "icu_training_load": d.get("icu_training_load"),
+                "icu_ctl": d.get("icu_ctl"),
+                "icu_atl": d.get("icu_atl"),
+                "icu_tsb": d.get("icu_tsb"),
+                "polyline": d.get("polyline", ""),
+                "intervals": d.get("icu_intervals", []),
+                "description": d.get("description", ""),
+            })
+    details.sort(key=lambda x: x.get("start_date_local") or "", reverse=True)
+    return details
+
+
+def main():
+    now_utc = datetime.now(timezone.utc)
+    newest_str = now_utc.strftime("%Y-%m-%d")
+    thirty_days_ago_str = (now_utc - timedelta(days=30)).strftime("%Y-%m-%d")
+
+    existing = load_existing_history(HISTORY_CSV)
+
+    if not existing:
+        # Prima esecuzione: scarica tutto lo storico disponibile
+        oldest_str = "2000-01-01"
+    else:
+        # Esecuzioni successive: aggiorna gli ultimi 14 giorni in modo incrementale
+        oldest_str = (now_utc - timedelta(days=14)).strftime("%Y-%m-%d")
+
+    updated_activities = fetch_activities(oldest_str, newest_str)
+    for act in updated_activities:
+        row = normalize_row(act)
+        if row["id"]:
+            existing[row["id"]] = row
+
+    save_history(HISTORY_CSV, existing)
+
+    # Aggiorna sempre il JSON dettagliato degli ultimi 30 giorni
+    last_30_raw = fetch_activities(thirty_days_ago_str, newest_str)
+    last_30_details = build_last_30_days_details(last_30_raw)
+
+    with open(LAST_30_JSON, "w", encoding="utf-8") as f:
+        json.dump(last_30_details, f, ensure_ascii=False, indent=2)
+
+
+if __name__ == "__main__":
+    main()
