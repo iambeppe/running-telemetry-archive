@@ -49,7 +49,8 @@ def fetch_activities(oldest_str: str, newest_str: str) -> list[dict]:
         timeout=60,
     )
     resp.raise_for_status()
-    return resp.json()
+    data = resp.json()
+    return data if isinstance(data, list) else []
 
 
 def normalize_row(act: dict) -> dict:
@@ -118,37 +119,50 @@ def save_history(filepath: str, records_by_id: dict[str, dict]) -> None:
 def build_last_30_days_details(recent_activities: list[dict]) -> list[dict]:
     details = []
     for act in recent_activities:
+        if not isinstance(act, dict):
+            continue
         act_id = act.get("id")
         if not act_id:
             continue
+
+        d = act
         detail_resp = requests.get(f"{BASE_URL}/activities/{act_id}", auth=AUTH, timeout=60)
         if detail_resp.status_code == 200:
-            d = detail_resp.json()
-            details.append({
-                "id": d.get("id"),
-                "start_date_local": d.get("start_date_local"),
-                "name": d.get("name"),
-                "type": d.get("type"),
-                "source": d.get("source"),
-                "distance_m": d.get("distance"),
-                "moving_time_s": d.get("moving_time"),
-                "elapsed_time_s": d.get("elapsed_time"),
-                "total_elevation_gain_m": d.get("total_elevation_gain"),
-                "total_elevation_loss_m": d.get("total_elevation_loss"),
-                "vam": d.get("vam"),
-                "average_speed_mps": d.get("average_speed"),
-                "gap": d.get("gap"),
-                "average_heartrate": d.get("average_heartrate"),
-                "max_heartrate": d.get("max_heartrate"),
-                "average_cadence": d.get("average_cadence"),
-                "icu_training_load": d.get("icu_training_load"),
-                "icu_ctl": d.get("icu_ctl"),
-                "icu_atl": d.get("icu_atl"),
-                "icu_tsb": d.get("icu_tsb"),
-                "polyline": d.get("polyline", ""),
-                "intervals": d.get("icu_intervals", []),
-                "description": d.get("description", ""),
-            })
+            payload = detail_resp.json()
+            if isinstance(payload, list) and payload:
+                d = payload[0]
+            elif isinstance(payload, dict):
+                d = payload
+
+        if not isinstance(d, dict):
+            continue
+
+        details.append({
+            "id": d.get("id"),
+            "start_date_local": d.get("start_date_local"),
+            "name": d.get("name"),
+            "type": d.get("type"),
+            "source": d.get("source"),
+            "distance_m": d.get("distance"),
+            "moving_time_s": d.get("moving_time"),
+            "elapsed_time_s": d.get("elapsed_time"),
+            "total_elevation_gain_m": d.get("total_elevation_gain"),
+            "total_elevation_loss_m": d.get("total_elevation_loss"),
+            "vam": d.get("vam"),
+            "average_speed_mps": d.get("average_speed"),
+            "gap": d.get("gap"),
+            "average_heartrate": d.get("average_heartrate"),
+            "max_heartrate": d.get("max_heartrate"),
+            "average_cadence": d.get("average_cadence"),
+            "icu_training_load": d.get("icu_training_load"),
+            "icu_ctl": d.get("icu_ctl"),
+            "icu_atl": d.get("icu_atl"),
+            "icu_tsb": d.get("icu_tsb"),
+            "polyline": d.get("polyline", ""),
+            "intervals": d.get("icu_intervals", []),
+            "description": d.get("description", ""),
+        })
+
     details.sort(key=lambda x: x.get("start_date_local") or "", reverse=True)
     return details
 
@@ -161,21 +175,19 @@ def main():
     existing = load_existing_history(HISTORY_CSV)
 
     if not existing:
-        # Prima esecuzione: scarica tutto lo storico disponibile
         oldest_str = "2000-01-01"
     else:
-        # Esecuzioni successive: aggiorna gli ultimi 14 giorni in modo incrementale
         oldest_str = (now_utc - timedelta(days=14)).strftime("%Y-%m-%d")
 
     updated_activities = fetch_activities(oldest_str, newest_str)
     for act in updated_activities:
-        row = normalize_row(act)
-        if row["id"]:
-            existing[row["id"]] = row
+        if isinstance(act, dict):
+            row = normalize_row(act)
+            if row["id"]:
+                existing[row["id"]] = row
 
     save_history(HISTORY_CSV, existing)
 
-    # Aggiorna sempre il JSON dettagliato degli ultimi 30 giorni
     last_30_raw = fetch_activities(thirty_days_ago_str, newest_str)
     last_30_details = build_last_30_days_details(last_30_raw)
 
