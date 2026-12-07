@@ -11,6 +11,7 @@ BASE_URL = f"https://intervals.icu/api/v1/athlete/{ATHLETE_ID}"
 
 HISTORY_CSV = "strava_history_full.csv"
 LAST_30_JSON = "last_30_days_details.json"
+WELLNESS_CSV = "wellness_daily.csv"
 
 CSV_FIELDS = [
     "id",
@@ -37,7 +38,26 @@ CSV_FIELDS = [
     "icu_tsb",
     "calories",
     "device_name",
-    "polyline"
+    "polyline",
+]
+
+WELLNESS_FIELDS = [
+    "id",
+    "restingHR",
+    "hrv",
+    "hrvSDNN",
+    "sleepSecs",
+    "sleepScore",
+    "sleepQuality",
+    "readiness",
+    "fatigue",
+    "mood",
+    "stress",
+    "soreness",
+    "weight",
+    "vo2max",
+    "steps",
+    "comments",
 ]
 
 
@@ -48,6 +68,20 @@ def fetch_activities(oldest_str: str, newest_str: str) -> list[dict]:
         params={"oldest": oldest_str, "newest": newest_str},
         timeout=60,
     )
+    resp.raise_for_status()
+    data = resp.json()
+    return data if isinstance(data, list) else []
+
+
+def fetch_wellness(oldest_str: str, newest_str: str) -> list[dict]:
+    resp = requests.get(
+        f"{BASE_URL}/wellness",
+        auth=AUTH,
+        params={"oldest": oldest_str, "newest": newest_str},
+        timeout=60,
+    )
+    if resp.status_code == 404:
+        return []
     resp.raise_for_status()
     data = resp.json()
     return data if isinstance(data, list) else []
@@ -92,6 +126,21 @@ def normalize_row(act: dict) -> dict:
     }
 
 
+def normalize_wellness_row(entry: dict) -> dict:
+    sleep_secs = entry.get("sleepSecs")
+    sleep_hours = ""
+    if sleep_secs is not None:
+        try:
+            sleep_hours = round(float(sleep_secs) / 3600.0, 2)
+        except (ValueError, TypeError):
+            sleep_hours = ""
+
+    row = {field: entry.get(field, "") if entry.get(field) is not None else "" for field in WELLNESS_FIELDS}
+    row["id"] = str(entry.get("id", ""))
+    row["sleepHours"] = sleep_hours
+    return row
+
+
 def load_existing_history(filepath: str) -> dict[str, dict]:
     records = {}
     if not os.path.exists(filepath):
@@ -108,12 +157,22 @@ def load_existing_history(filepath: str) -> dict[str, dict]:
 def save_history(filepath: str, records_by_id: dict[str, dict]) -> None:
     sorted_rows = sorted(
         records_by_id.values(),
-        key=lambda r: r.get("start_date_local", "")
+        key=lambda r: r.get("start_date_local", ""),
     )
     with open(filepath, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
         writer.writeheader()
         writer.writerows(sorted_rows)
+
+
+def save_wellness(filepath: str, entries: list[dict]) -> None:
+    fieldnames = WELLNESS_FIELDS + ["sleepHours"]
+    rows = [normalize_wellness_row(e) for e in entries if isinstance(e, dict)]
+    rows.sort(key=lambda r: r.get("id", ""))
+    with open(filepath, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def build_last_30_days_details(recent_activities: list[dict]) -> list[dict]:
@@ -171,6 +230,7 @@ def main():
     now_utc = datetime.now(timezone.utc)
     newest_str = now_utc.strftime("%Y-%m-%d")
     thirty_days_ago_str = (now_utc - timedelta(days=30)).strftime("%Y-%m-%d")
+    wellness_oldest_str = (now_utc - timedelta(days=180)).strftime("%Y-%m-%d")
 
     existing = load_existing_history(HISTORY_CSV)
 
@@ -193,6 +253,9 @@ def main():
 
     with open(LAST_30_JSON, "w", encoding="utf-8") as f:
         json.dump(last_30_details, f, ensure_ascii=False, indent=2)
+
+    wellness_entries = fetch_wellness(wellness_oldest_str, newest_str)
+    save_wellness(WELLNESS_CSV, wellness_entries)
 
 
 if __name__ == "__main__":
