@@ -2,8 +2,8 @@ name: Daily Running Data Sync
 
 on:
   schedule:
-    - cron: '30 3 * * *' # Ogni giorno alle 03:30 UTC (04:30 ora locale in inverno)
-  workflow_dispatch:     # Consente l'avvio manuale immediato
+    - cron: '30 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -33,6 +33,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add strava_history_full.csv last_30_days_details.json
-          git commit -m "Sync incrementale storico e ultimi 30 giorni" || exit 0
+          git add strava_history_full.csv last_30_days_details.json wellness_daily.csv
+          git commit -m "Sync incrementale storico, ultimi 30 giorni e wellness" || exit 0
           git push
