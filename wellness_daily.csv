@@ -1,5 +1,4 @@
 id,restingHR,hrv,hrvSDNN,sleepSecs,sleepScore,sleepQuality,readiness,fatigue,mood,stress,soreness,weight,vo2max,steps,comments,sleepHours
-2026-06-29,57,,,,,,,,,,,,,22972,,
 2026-06-30,51,,,,,,,,,,,,,13313,,
 2026-07-01,49,,,,,,,,,,,,,6668,,
 2026-07-02,55,,,,,,,,,,,,,17120,,
@@ -178,5 +177,6 @@ id,restingHR,hrv,hrvSDNN,sleepSecs,sleepScore,sleepQuality,readiness,fatigue,moo
 2026-12-22,53,,,,,,,,,,,,,4939,,
 2026-12-23,50,,,,,,,,,,,,,2516,,
 2026-12-24,51,,,,,,,,,,,,,6099,,
-2026-12-25,68,,,,,,,,,,,,,5697,,
-2026-12-26,,,,,,,,,,,,,,,,
+2026-12-25,68,,,,,,,,,,,,,12427,,
+2026-12-26,,,,,,,,,,,,,,4254,,
+2026-12-27,54,,,,,,,,,,,,,45,,
